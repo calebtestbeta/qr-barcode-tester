@@ -1,0 +1,245 @@
+<!DOCTYPE html>
+<html lang="zh-TW">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>條碼生成與掃描測試器</title>
+    <!-- 使用 Tailwind CSS 快速處理樣式 -->
+    <script src="https://cdn.tailwindcss.com"></script>
+    <!-- 引入 QR Code 函式庫 -->
+    <script src="https://cdnjs.cloudflare.com/ajax/libs/qrcodejs/1.0.0/qrcode.min.js"></script>
+    <!-- 引入 Barcode 函式庫 -->
+    <script src="https://cdn.jsdelivr.net/npm/jsbarcode@3.11.5/dist/JsBarcode.all.min.js"></script>
+
+    <style>
+        /* 自定義樣式補充 */
+        body {
+            background-color: #f3f4f6;
+            touch-action: manipulation; /* 優化觸控操作 */
+        }
+        
+        .code-container {
+            /* 網格背景，讓透明度或邊界更明顯，營造專業測試感 */
+            background-image: 
+                linear-gradient(45deg, #f0f0f0 25%, transparent 25%), 
+                linear-gradient(-45deg, #f0f0f0 25%, transparent 25%), 
+                linear-gradient(45deg, transparent 75%, #f0f0f0 75%), 
+                linear-gradient(-45deg, transparent 75%, #f0f0f0 75%);
+            background-size: 20px 20px;
+            background-position: 0 0, 0 10px, 10px -10px, -10px 0px;
+        }
+
+        /* 隱藏未使用的元素 */
+        .hidden-el {
+            display: none !important;
+        }
+
+        /* 確保 QR Code 圖片在容器中居中且不超出 */
+        #qrcode img {
+            display: block;
+            margin: 0 auto;
+        }
+    </style>
+</head>
+<body class="flex flex-col min-h-screen text-gray-800">
+
+    <!-- 頂部標題列 -->
+    <header class="bg-blue-600 text-white p-4 shadow-md text-center">
+        <h1 class="text-xl font-bold">條碼生成 & 解析度測試</h1>
+        <p class="text-xs opacity-80 mt-1">QR Code / Barcode (Code 128)</p>
+    </header>
+
+    <!-- 主要內容區 -->
+    <main class="flex-grow flex flex-col items-center p-4 gap-6 w-full max-w-lg mx-auto">
+        
+        <!-- 輸入控制區 -->
+        <div class="w-full bg-white p-5 rounded-2xl shadow-sm space-y-4">
+            
+            <!-- 類型選擇 -->
+            <div>
+                <label class="block text-sm font-medium text-gray-700 mb-1">選擇類型</label>
+                <div class="flex rounded-md shadow-sm" role="group">
+                    <button type="button" id="btn-qr" class="w-1/2 px-4 py-2 text-sm font-medium text-white bg-blue-600 border border-blue-600 rounded-l-lg hover:bg-blue-700 focus:z-10 focus:ring-2 focus:ring-blue-500 focus:text-white transition-colors" onclick="switchType('qrcode')">
+                        QR Code
+                    </button>
+                    <button type="button" id="btn-bar" class="w-1/2 px-4 py-2 text-sm font-medium text-gray-900 bg-white border border-gray-200 rounded-r-lg hover:bg-gray-100 hover:text-blue-700 focus:z-10 focus:ring-2 focus:ring-blue-700 focus:text-blue-700 transition-colors" onclick="switchType('barcode')">
+                        Barcode
+                    </button>
+                </div>
+            </div>
+
+            <!-- 文字輸入 -->
+            <div>
+                <label for="content-input" class="block text-sm font-medium text-gray-700 mb-1">輸入內容</label>
+                <div class="relative">
+                    <input type="text" id="content-input" 
+                        class="block w-full p-3 text-sm text-gray-900 border border-gray-300 rounded-lg bg-gray-50 focus:ring-blue-500 focus:border-blue-500 outline-none transition-all" 
+                        placeholder="輸入網址或文字..." value="https://example.com">
+                    <button onclick="generate()" class="absolute right-2 top-1/2 transform -translate-y-1/2 bg-blue-100 text-blue-600 px-3 py-1 rounded text-xs font-bold hover:bg-blue-200">
+                        生成
+                    </button>
+                </div>
+                <p id="error-msg" class="text-red-500 text-xs mt-1 hidden-el">⚠️ Barcode 不支援中文字元</p>
+            </div>
+
+            <!-- 縮放控制 (測試解析度核心功能) -->
+            <div>
+                <div class="flex justify-between items-center mb-1">
+                    <label for="scale-range" class="block text-sm font-medium text-gray-700">顯示比例 (測試解析度)</label>
+                    <span id="scale-value" class="text-xs bg-gray-200 px-2 py-0.5 rounded text-gray-600">1.0x</span>
+                </div>
+                <input type="range" id="scale-range" min="0.2" max="3" step="0.1" value="1" 
+                    class="w-full h-2 bg-gray-200 rounded-lg appearance-none cursor-pointer accent-blue-600">
+                <div class="flex justify-between text-xs text-gray-400 mt-1">
+                    <span>極小 (0.2x)</span>
+                    <span>原始 (1.0x)</span>
+                    <span>極大 (3.0x)</span>
+                </div>
+            </div>
+        </div>
+
+        <!-- 顯示區域 -->
+        <div class="w-full flex-grow flex flex-col bg-white rounded-2xl shadow-lg overflow-hidden border border-gray-200">
+            <div class="bg-gray-50 border-b border-gray-200 px-4 py-2 text-xs text-gray-500 flex justify-between items-center">
+                <span>預覽視窗</span>
+                <span class="text-orange-500 font-medium animate-pulse" id="live-indicator">● 即時預覽</span>
+            </div>
+            
+            <!-- 這裡使用了 flex 和 overflow 來確保即便放大也不會破版，而是被裁切或捲動 -->
+            <div class="relative flex-grow code-container flex items-center justify-center p-4 overflow-hidden min-h-[300px]">
+                
+                <!-- 縮放 wrapper -->
+                <div id="zoom-wrapper" class="transition-transform duration-100 ease-out origin-center bg-white p-4 shadow-sm border border-gray-100">
+                    <!-- QR Code 容器 -->
+                    <div id="qrcode"></div>
+                    <!-- Barcode 容器 -->
+                    <svg id="barcode" class="hidden-el"></svg>
+                </div>
+
+            </div>
+        </div>
+    </main>
+
+    <footer class="p-4 text-center text-xs text-gray-400">
+        <p>雙指縮放網頁可查看細節，使用上方拉桿可測試掃描距離。</p>
+    </footer>
+
+    <script>
+        // 變數宣告
+        const contentInput = document.getElementById('content-input');
+        const qrcodeDiv = document.getElementById('qrcode');
+        const barcodeSvg = document.getElementById('barcode');
+        const zoomWrapper = document.getElementById('zoom-wrapper');
+        const scaleRange = document.getElementById('scale-range');
+        const scaleValueDisplay = document.getElementById('scale-value');
+        const btnQr = document.getElementById('btn-qr');
+        const btnBar = document.getElementById('btn-bar');
+        const errorMsg = document.getElementById('error-msg');
+        
+        let currentType = 'qrcode'; // qrcode 或 barcode
+        let qrcodeObj = null; // QR Code 實例
+
+        // 初始化
+        window.onload = () => {
+            initQRCode(); // 初始化 QR Code 物件
+            generate();   // 首次生成
+        };
+
+        // 監聽輸入：按下 Enter 鍵生成
+        contentInput.addEventListener('keypress', (e) => {
+            if (e.key === 'Enter') generate();
+        });
+
+        // 監聽輸入：即時生成 (可選，若覺得太頻繁可拿掉)
+        contentInput.addEventListener('input', () => {
+            // 簡單的防抖動 (Debounce) 避免輸入時狂閃
+            clearTimeout(window.inputTimer);
+            window.inputTimer = setTimeout(generate, 300);
+        });
+
+        // 監聽縮放拉桿
+        scaleRange.addEventListener('input', (e) => {
+            const scale = e.target.value;
+            scaleValueDisplay.innerText = scale + 'x';
+            zoomWrapper.style.transform = `scale(${scale})`;
+        });
+
+        // 切換類型
+        function switchType(type) {
+            currentType = type;
+            const activeClass = "bg-blue-600 text-white border-blue-600";
+            const inactiveClass = "bg-white text-gray-900 border-gray-200 hover:bg-gray-100";
+            
+            // 重置按鈕樣式
+            if (type === 'qrcode') {
+                btnQr.className = `w-1/2 px-4 py-2 text-sm font-medium rounded-l-lg transition-colors focus:ring-2 focus:ring-blue-500 focus:z-10 ${activeClass}`;
+                btnBar.className = `w-1/2 px-4 py-2 text-sm font-medium rounded-r-lg transition-colors focus:ring-2 focus:ring-blue-500 focus:z-10 ${inactiveClass}`;
+                qrcodeDiv.classList.remove('hidden-el');
+                barcodeSvg.classList.add('hidden-el');
+                
+                // 切換預設值建議
+                if(contentInput.value === '12345678') contentInput.value = 'https://example.com';
+            } else {
+                btnQr.className = `w-1/2 px-4 py-2 text-sm font-medium rounded-l-lg transition-colors focus:ring-2 focus:ring-blue-500 focus:z-10 ${inactiveClass}`;
+                btnBar.className = `w-1/2 px-4 py-2 text-sm font-medium rounded-r-lg transition-colors focus:ring-2 focus:ring-blue-500 focus:z-10 ${activeClass}`;
+                qrcodeDiv.classList.add('hidden-el');
+                barcodeSvg.classList.remove('hidden-el');
+
+                // 切換預設值建議
+                if(contentInput.value === 'https://example.com') contentInput.value = '12345678';
+            }
+            generate();
+        }
+
+        // 初始化 QRCode.js
+        function initQRCode() {
+            qrcodeObj = new QRCode(qrcodeDiv, {
+                width: 200,
+                height: 200,
+                colorDark : "#000000",
+                colorLight : "#ffffff",
+                correctLevel : QRCode.CorrectLevel.M
+            });
+        }
+
+        // 生成邏輯
+        function generate() {
+            let text = contentInput.value.trim();
+            if (!text) return;
+
+            errorMsg.classList.add('hidden-el'); // 隱藏錯誤訊息
+
+            if (currentType === 'qrcode') {
+                qrcodeObj.clear();
+                qrcodeObj.makeCode(text);
+                // 移除 qrcodejs 自動產生的 title 屬性 (避免滑鼠懸停出現提示)
+                setTimeout(() => {
+                    const img = qrcodeDiv.querySelector('img');
+                    if(img) img.removeAttribute('title');
+                }, 50);
+            } else {
+                try {
+                    // 檢查是否包含中文字元 (Code 128 不支援)
+                    if (/[\u4e00-\u9fa5]/.test(text)) {
+                        throw new Error("中文無法轉換");
+                    }
+
+                    JsBarcode("#barcode", text, {
+                        format: "CODE128",
+                        lineColor: "#000",
+                        width: 2,
+                        height: 100,
+                        displayValue: true,
+                        margin: 10,
+                        background: "#ffffff" // 強制白底
+                    });
+                } catch (e) {
+                    errorMsg.classList.remove('hidden-el');
+                    // 生成失敗時顯示空或錯誤狀態
+                    barcodeSvg.innerHTML = '';
+                }
+            }
+        }
+    </script>
+</body>
+</html>
